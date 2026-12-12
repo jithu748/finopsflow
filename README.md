@@ -26,6 +26,7 @@ finopsflow/
 ├── docs/
 │   └── schema_contract.md
 ├── src/
+│   ├── ingestion_focus/   # Mock AWS CUR & Azure provider billing generators
 │   ├── generators/        # Mock AWS CUR, Azure billing, and DAU data generators
 │   ├── focus_etl/         # FOCUS 1.0 schema definitions, mappers, and validators
 │   ├── olap/              # DuckDB loader and 10M-row performance benchmarks
@@ -43,3 +44,24 @@ python -m venv .venv
 pip install -r requirements.txt
 python -m unittest discover -s tests -v
 ```
+
+## Generating Mock Provider Billing Datasets (Day 2)
+
+Generate synthetic, reproducible AWS CUR and Azure billing Parquet datasets under `data/raw/` (excluded from Git via `.gitignore`):
+
+```powershell
+# Generate 1,000 synthetic AWS CUR records (EC2, S3, RDS, Lambda)
+python -m src.ingestion_focus.mock_aws_generator --rows 1000
+
+# Generate 1,000 synthetic Azure billing records (Virtual Machines, Storage, SQL Database, Virtual Network)
+python -m src.ingestion_focus.mock_azure_generator --rows 1000
+```
+
+Optional CLI flags supported by both generators:
+- `--rows`: Number of billing line items to generate (default: `1000`)
+- `--seed`: Random seed for reproducible generation (default: `42`)
+- `--output`: Output Parquet path (defaults: `data/raw/aws_cur_mock.parquet` and `data/raw/azure_billing_mock.parquet`)
+- `--start-date`: UTC start date in `YYYY-MM-DD` or ISO-8601 format (default: `2026-12-01`)
+- `--days`: Number of days in the usage window (default: `30`)
+
+> Note: These datasets are synthetic mock exports in provider-native column formats for local development and testing. They are not real cloud-provider billing data and are not FOCUS 1.0 normalized prior to ETL mapping.
