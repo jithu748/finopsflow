@@ -65,3 +65,54 @@ Optional CLI flags supported by both generators:
 - `--days`: Number of days in the usage window (default: `30`)
 
 > Note: These datasets are synthetic mock exports in provider-native column formats for local development and testing. They are not real cloud-provider billing data and are not FOCUS 1.0 normalized prior to ETL mapping.
+
+## FOCUS 1.0 Normalization Engine (Day 3)
+
+### Normalization Architecture
+`src/focus_etl/` implements a modular multi-cloud ETL pipeline that transforms provider-native Parquet exports into a unified **43-column FOCUS 1.0** schema without altering the raw datasets:
+- [`src/focus_etl/normalization_utils.py`](src/focus_etl/normalization_utils.py): Defines the canonical 43-column `FOCUS_1_0_ARROW_SCHEMA`, JSON tag normalization, data quality validators, and PyArrow Parquet writer.
+- [`src/focus_etl/aws_mapper.py`](src/focus_etl/aws_mapper.py): Maps AWS CUR columns (`lineItem/*`, `bill/*`, `product/*`, `pricing/*`, `resourceTags/user:*`) into FOCUS 1.0 dimensions and metrics.
+- [`src/focus_etl/azure_mapper.py`](src/focus_etl/azure_mapper.py): Maps Azure billing columns (`BillingAccountId`, `SubscriptionId`, `MeterCategory`, `CostInBillingCurrency`, `AmortizedCost`, `Tags`, etc.) into the same FOCUS 1.0 schema.
+- [`src/focus_etl/normalizer.py`](src/focus_etl/normalizer.py): Orchestrates reading both raw Parquet inputs, mapping records, schema alignment, combined validation, and writing `data/processed/focus_normalized.parquet`.
+
+### Provider-to-FOCUS 1.0 Mapping Summary
+- **AWS CUR (`aws_mapper.py`)**:
+  - `bill/BillingEntity` -> `Provider` (`"AWS"`), `Publisher`, `InvoiceIssuer` (`"AWS"`)
+  - `bill/PayerAccountId` -> `BillingAccountId`; `lineItem/UsageAccountId` -> `SubAccountId`
+  - `lineItem/UnblendedCost` -> `BilledCost`; `lineItem/NetAmortizedCost` -> `EffectiveCost`
+  - `lineItem/UsageAmount` & `pricing/unit` -> `ConsumedQuantity`/`PricingQuantity` & `ConsumedUnit`/`PricingUnit`
+  - `lineItem/UsageStartDate` & `lineItem/UsageEndDate` -> `ChargePeriodStart` & `ChargePeriodEnd`
+  - `product/ProductName` -> `ServiceCategory` (`Compute`, `Storage`, `Databases`) & `ServiceName` (`Amazon EC2`, `Amazon S3`, `Amazon RDS`, `AWS Lambda`)
+  - `lineItem/LineItemType` -> `ChargeCategory`, `PricingCategory`, `ChargeFrequency`, and commitment metadata (`SavingsPlanCoveredUsage` / `DiscountedUsage`)
+  - `lineItem/ResourceId` (ARN) -> `ResourceId`, `ResourceType`, `ResourceName`; `product/region` -> `RegionId`, `RegionName`
+  - `resourceTags/user:*` -> canonical JSON object string in `Tags`
+- **Azure Billing (`azure_mapper.py`)**:
+  - `PublisherType` (`"Azure"`) -> `Provider` (`"Azure"`), `Publisher` (`"Microsoft"`), `InvoiceIssuer` (`"Microsoft"`)
+  - `BillingAccountId` -> `BillingAccountId`; `SubscriptionId` -> `SubAccountId`
+  - `CostInBillingCurrency` -> `BilledCost`; `AmortizedCost` -> `EffectiveCost` (verified against `mock_azure_generator.py`, where `CostInBillingCurrency` is billed usage cost and `AmortizedCost` reflects Reservation/SavingsPlan discounting)
+  - `Quantity` & `UnitOfMeasure` -> `ConsumedQuantity`/`PricingQuantity` & `ConsumedUnit`/`PricingUnit`
+  - `ServicePeriodStartDate` & `ServicePeriodEndDate` -> `ChargePeriodStart` & `ChargePeriodEnd`
+  - `MeterCategory` -> `ServiceCategory` (`Compute`, `Storage`, `Databases`, `Networking`) & `ServiceName`
+  - `ChargeType` & `PricingModel` -> `ChargeCategory`, `PricingCategory`, `ChargeFrequency`, and commitment metadata (`Reservation` / `SavingsPlan`)
+  - `ResourceId` (ARM path) -> `ResourceId`, `ResourceType`, `ResourceName`; `ResourceLocation` -> `RegionId`, `RegionName`
+  - `Tags` -> validated canonical JSON object string
+
+### CLI Execution
+```powershell
+python -m src.focus_etl.normalizer --aws-input data/raw/aws_cur_mock.parquet --azure-input data/raw/azure_billing_mock.parquet --output data/processed/focus_normalized.parquet
+```
+Running `python -m src.focus_etl.normalizer` without flags uses those exact default paths.
+
+### Validation Rules & Output Dataset
+- **Output file**: `data/processed/focus_normalized.parquet` (43 FOCUS 1.0 columns, Snappy-compressed PyArrow Parquet, ignored by `.gitignore`).
+- **Validation checks** (`validate_focus_normalized_record`):
+  - Verifies presence of all 43 FOCUS 1.0 columns (`Provider`, `Publisher`, `InvoiceIssuer`, etc.—not `ProviderName`/`PublisherName`).
+  - Requires finite numeric cost/quantity types and rejects missing costs instead of substituting `0`.
+  - Allows negative/zero costs for `Credit` and `Adjustment` charges, while rejecting negative costs for `Usage`, `Purchase`, and `Tax`.
+  - Enforces UTC timestamps with `ChargePeriodStart < ChargePeriodEnd`, 3-letter uppercase ISO `BillingCurrency`, supported `Provider` values (`AWS`, `Azure`), non-blank `ResourceId` when present, and valid JSON object `Tags`.
+
+### Known Limitations
+- Because the raw Day 2 synthetic exports omit monthly billing cycle dates, contracted rates, list prices, SKU IDs, and availability zones, this pipeline does **not** fabricate values or claim full FOCUS 1.0 certification compliance.
+- Specifically, four FOCUS 1.0 mandatory columns (`BillingPeriodStart`, `BillingPeriodEnd`, `ContractedCost`, `ListCost`) and several conditional/recommended columns (`AvailabilityZone`, `BillingAccountName`, `ChargeClass`, `CommitmentDiscountId`, `CommitmentDiscountName`, `ContractedUnitPrice`, `ListUnitPrice`, `SkuId`, `SkuPriceId`, `SubAccountName`) remain `null` in `focus_normalized.parquet`.
+- `ChargeDescription` is deterministically composed from provider product/operation/meter columns because raw line-item description columns are absent in the Day 2 mocks.
+- Azure `ResourceGroup` is not mapped into `SubAccountName` because FOCUS `SubAccountName` represents the sub-account (subscription) display name rather than a resource group.

@@ -26,8 +26,11 @@ Both AWS Cost & Usage Reports (CUR) and Azure Billing exports map into this unif
 | `BusinessUnit` | STRING | No | Internal cost center / team tag (`CoreApp`, `DataPlatform`, `MLOps`) |
 
 ### Key Vendor Mapping Examples
-- **AWS CUR:** `lineItem/UnblendedCost` -> `BilledCost` & `EffectiveCost`; `product/ProductName` (`AmazonEC2`) -> `ServiceCategory = "Compute"`, `ServiceName = "Virtual Machines"`.
-- **Azure Billing:** `CostInBillingCurrency` -> `BilledCost` & `EffectiveCost`; `MeterCategory` (`Virtual Machines`) -> `ServiceCategory = "Compute"`, `ServiceName = "Virtual Machines"`.
+- **AWS CUR:** `lineItem/UnblendedCost` -> `BilledCost`; `lineItem/NetAmortizedCost` -> `EffectiveCost`; `product/ProductName` (`AmazonEC2`) -> `ServiceCategory = "Compute"`, `ServiceName = "Amazon EC2"`.
+- **Azure Billing:** `CostInBillingCurrency` -> `BilledCost`; `AmortizedCost` -> `EffectiveCost`; `MeterCategory` (`Virtual Machines`) -> `ServiceCategory = "Compute"`, `ServiceName = "Virtual Machines"`.
+
+### Day 3 Standardized Output (`data/processed/focus_normalized.parquet`)
+The Day 3 normalization pipeline (`src/focus_etl/normalizer.py`) outputs the full 43-column FOCUS 1.0 column set (`Provider`, `Publisher`, `InvoiceIssuer`, `BillingAccountId`, `SubAccountId`, `BilledCost`, `EffectiveCost`, `ChargePeriodStart`, `ChargePeriodEnd`, `ServiceCategory`, `ServiceName`, `Tags`, etc.). Mandatory FOCUS 1.0 columns absent from raw Day 2 inputs (`BillingPeriodStart`, `BillingPeriodEnd`, `ContractedCost`, `ListCost`) are preserved as `null` rather than fabricated.
 
 ## 2. Application Telemetry Schema (`daily_active_users`)
 
