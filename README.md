@@ -116,3 +116,43 @@ Running `python -m src.focus_etl.normalizer` without flags uses those exact defa
 - Specifically, four FOCUS 1.0 mandatory columns (`BillingPeriodStart`, `BillingPeriodEnd`, `ContractedCost`, `ListCost`) and several conditional/recommended columns (`AvailabilityZone`, `BillingAccountName`, `ChargeClass`, `CommitmentDiscountId`, `CommitmentDiscountName`, `ContractedUnitPrice`, `ListUnitPrice`, `SkuId`, `SkuPriceId`, `SubAccountName`) remain `null` in `focus_normalized.parquet`.
 - `ChargeDescription` is deterministically composed from provider product/operation/meter columns because raw line-item description columns are absent in the Day 2 mocks.
 - Azure `ResourceGroup` is not mapped into `SubAccountName` because FOCUS `SubAccountName` represents the sub-account (subscription) display name rather than a resource group.
+
+## DuckDB OLAP Analytics Engine (Day 4)
+
+`src/olap/` provides an isolated DuckDB query layer over the Day 3 normalized Parquet file. It uses the 43-column schema declared by `src/focus_etl/normalization_utils.py`; it does not use the older Day 1 schema in `src/focus_etl/schema.py`. The engine opens an in-memory DuckDB database by default and creates a reusable `normalized_costs` view over the existing Parquet file. It reads the file in place and does not rewrite it.
+
+Run all analytics from the repository root:
+
+```powershell
+python -m src.olap.analytics
+```
+
+Choose another normalized input or a persistent DuckDB database with:
+
+```powershell
+python -m src.olap.analytics --input data/processed/focus_normalized.parquet --database data/processed/finopsflow.duckdb
+```
+
+The CLI prints JSON. The report includes billed and effective totals by provider, service and provider/service breakdowns, daily and monthly trends, the top ten services by effective cost, billed-versus-effective differences, currency totals, and a data-quality summary. The Python `DuckDBAnalytics` context manager exposes the same reports individually and closes the DuckDB connection when the context exits. Reusable query text is in `src/olap/queries.py`.
+
+Example output shape (values are computed from the selected input at runtime):
+
+```json
+{
+  "billed_by_provider": [
+    {"provider": "<from input>", "currency": "<from input>", "record_count": "<computed>", "billed_cost": "<computed>"}
+  ],
+  "daily_spending": [
+    {"usage_date": "<ChargePeriodStart date>", "currency": "<from input>", "record_count": "<computed>", "billed_cost": "<computed>", "effective_cost": "<computed>"}
+  ],
+  "data_quality": {"record_count": "<computed>", "billing_period_start_populated_count": "<computed>", "billing_period_end_populated_count": "<computed>"}
+}
+```
+
+Daily trends use the UTC calendar date of `ChargePeriodStart`; monthly trends use its UTC calendar month. DuckDB connections are configured for UTC, and the date queries convert timezone-aware values explicitly to UTC before bucketing. They do not use `BillingPeriodStart` or `BillingPeriodEnd`, which can be null in the Day 3 dataset. The data-quality summary reports how many billing-period values are populated. Aggregations preserve null cost sums when every value in a group is null, while empty inputs return empty aggregation lists and a zero record count. The engine checks for the required FOCUS column names but does not certify the file as fully FOCUS-compliant; Day 3's documented unavailable mandatory fields remain unavailable.
+
+Dedicated tests use temporary Parquet files and leave the checked-in or local billing datasets untouched:
+
+```powershell
+python -m pytest tests/test_olap_analytics.py -q
+```

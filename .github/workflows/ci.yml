@@ -1,0 +1,151 @@
+name: FinOpsFlow CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Ubuntu / Python 3.11
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install project dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Verify DuckDB native extension loading
+        run: |
+          python - <<'PY'
+          import duckdb
+
+          connection = duckdb.connect(":memory:")
+          result = connection.execute("SELECT 40 + 2").fetchone()[0]
+          connection.close()
+          assert result == 42, result
+          print(f"DuckDB {duckdb.__version__}: native extension loaded; query result={result}")
+          PY
+
+      - name: Run complete pytest suite
+        run: python -m pytest -q
+
+      - name: Run OLAP analytics and verify provider totals
+        run: |
+          python - <<'PY'
+          from datetime import datetime, timedelta, timezone
+          import json
+          import math
+          from collections import defaultdict
+          from pathlib import Path
+          import subprocess
+          import sys
+          import tempfile
+
+          import pyarrow as pa
+          import pyarrow.parquet as pq
+
+          from src.focus_etl.normalization_utils import (
+              FOCUS_1_0_ARROW_SCHEMA,
+              FOCUS_1_0_COLUMNS,
+          )
+
+          input_path = Path("data/processed/focus_normalized.parquet")
+          temporary_directory = None
+          is_real_dataset = input_path.is_file()
+
+          if not is_real_dataset:
+              temporary_directory = tempfile.TemporaryDirectory(prefix="finopsflow-olap-")
+              input_path = Path(temporary_directory.name) / "focus_sample.parquet"
+
+              def sample_row(provider, billed, effective):
+                  start = datetime(2026, 12, 1, tzinfo=timezone.utc)
+                  row = {column: None for column in FOCUS_1_0_COLUMNS}
+                  row.update(
+                      {
+                          "BilledCost": billed,
+                          "BillingAccountId": f"{provider.lower()}-account",
+                          "BillingCurrency": "USD",
+                          "ChargeCategory": "Usage",
+                          "ChargeDescription": "CI analytics verification row",
+                          "ChargePeriodStart": start,
+                          "ChargePeriodEnd": start + timedelta(hours=1),
+                          "EffectiveCost": effective,
+                          "InvoiceIssuer": provider,
+                          "Provider": provider,
+                          "Publisher": provider,
+                          "ServiceCategory": "Compute",
+                          "ServiceName": "CI verification service",
+                      }
+                  )
+                  return row
+
+              sample_rows = [
+                  sample_row("AWS", 10.0, 8.0),
+                  sample_row("Azure", 20.0, 18.0),
+              ]
+              pq.write_table(
+                  pa.Table.from_pylist(sample_rows, schema=FOCUS_1_0_ARROW_SCHEMA),
+                  input_path,
+              )
+              print("Normalized Parquet is not present in the checkout; using a temporary dataset built from FOCUS_1_0_ARROW_SCHEMA.")
+          else:
+              print(f"Using normalized Parquet dataset: {input_path}")
+
+          try:
+              completed = subprocess.run(
+                  [sys.executable, "-m", "src.olap.analytics", "--input", str(input_path)],
+                  check=True,
+                  capture_output=True,
+                  text=True,
+              )
+              report = json.loads(completed.stdout)
+              print(completed.stdout)
+
+              billed_by_provider = defaultdict(float)
+              for row in report["billed_by_provider"]:
+                  billed_by_provider[row["provider"]] += row["billed_cost"] or 0
+              effective_by_provider = defaultdict(float)
+              for row in report["effective_by_provider"]:
+                  effective_by_provider[row["provider"]] += row["effective_cost"] or 0
+              billed_by_provider = dict(billed_by_provider)
+              effective_by_provider = dict(effective_by_provider)
+              currency_rows = report["currency_summary"]
+              provider_billed_total = sum(billed_by_provider.values())
+              provider_effective_total = sum(effective_by_provider.values())
+              currency_billed_total = sum(row["billed_cost"] or 0 for row in currency_rows)
+              currency_effective_total = sum(row["effective_cost"] or 0 for row in currency_rows)
+
+              assert report["data_quality"]["record_count"] > 0
+              assert set(billed_by_provider) == set(effective_by_provider)
+              assert math.isclose(provider_billed_total, currency_billed_total, rel_tol=1e-12, abs_tol=1e-9)
+              assert math.isclose(provider_effective_total, currency_effective_total, rel_tol=1e-12, abs_tol=1e-9)
+
+              if not is_real_dataset:
+                  assert billed_by_provider == {"AWS": 10.0, "Azure": 20.0}, billed_by_provider
+                  assert effective_by_provider == {"AWS": 8.0, "Azure": 18.0}, effective_by_provider
+                  assert math.isclose(currency_billed_total, 30.0, rel_tol=1e-12, abs_tol=1e-9)
+                  assert math.isclose(currency_effective_total, 26.0, rel_tol=1e-12, abs_tol=1e-9)
+
+              print("Verified provider billed/effective aggregations and agreement with currency totals.")
+          except subprocess.CalledProcessError as error:
+              print(error.stdout)
+              print(error.stderr, file=sys.stderr)
+              raise
+          finally:
+              if temporary_directory is not None:
+                  temporary_directory.cleanup()
+          PY
