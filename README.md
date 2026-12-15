@@ -156,3 +156,39 @@ Dedicated tests use temporary Parquet files and leave the checked-in or local bi
 ```powershell
 python -m pytest tests/test_olap_analytics.py -q
 ```
+
+## Cloud Cost Anomaly Detection (Day 5)
+
+`src/anomaly/` detects unusual daily effective costs from the Day 3 normalized FOCUS Parquet file. It opens the existing `DuckDBAnalytics` read-only view, aggregates by UTC day, provider, service, currency, and charge category, then scores aggregated series. The input Parquet is never rewritten. Optional `SubAccountId` and `RegionId` grouping creates separate series; currencies and charge categories are always kept separate. Results are report-only; this feature does not send webhook alerts.
+
+The default detector uses a rolling median and median absolute deviation (MAD), calculated from prior observations only. IQR scoring is available as an alternative. Both methods require configurable minimum history, score threshold, absolute impact, and percentage impact. Zero-MAD/IQR series use a small scale floor and still pass the impact gates. Credits and adjustments are counted separately as excluded from scoring and do not enter positive-spend baselines. Short histories are returned with `insufficient_history` status; missing or invalid inputs are counted in `excluded_records` and set the report status to `invalid_data`.
+
+Isolation Forest is an optional secondary method over log-scaled daily cost and prior-relative change features. It is fitted separately for each scored date using only earlier observations in the provider/service/currency/account/region/charge-category cohort. Score calibration also uses only that date's prior training observations. The fixed random seed is 42. Each observed day receives a status with its prior `HistoryCount` and usable `TrainingCount`; short histories are explicitly marked `insufficient_history`. It is not required for MAD/IQR and should be used cautiously on short or synthetic histories; its scores are less directly interpretable than the statistical baseline.
+
+Date-range runs keep observations before `--start-date` as warm-up history, exclude observations after `--end-date` from scoring, and return anomalies/statuses only inside the requested range. Records with a null or missing `ChargePeriodStart` are never assigned a date; they are included in the report input and counted under `missing_charge_period_start` for every date filter. Metadata separately reports source records read, warm-up records, post-end records, and unassignable timestamp records. `excluded_records` uses one primary reason per record for reconciliation; `charge_category_exclusions` is a separate classification count and can overlap when a credit or adjustment also has a missing timestamp. Rolling windows count prior observed daily periods, which may span non-consecutive calendar days. Missing billing dates are not silently filled with zero-cost observations.
+
+Run from the repository root:
+
+```powershell
+python -m src.anomaly.detector --input data/processed/focus_normalized.parquet --method mad --min-history 7 --threshold 3.5 --min-absolute-impact 1 --min-percentage-impact 50 --output anomaly_report.json
+```
+
+Supported methods are `mad`, `iqr`, `isolation_forest`, and `all` (`all` returns MAD and IQR candidates separately). Optional flags include `--window`, `--start-date YYYY-MM-DD`, `--end-date YYYY-MM-DD`, `--group-account`, and `--group-region`. JSON is printed to stdout and optionally written to the requested report path. No result is inferred or embedded in this documentation.
+
+Example report shape (values are produced at runtime):
+
+```json
+{
+  "run_metadata": {"input_path": "<path>", "detection_method": "mad", "mode": "report_only", "source_records_read": "<count>", "warmup_input_records": "<count>", "outside_date_range_records": "<count>", "missing_charge_period_start_records": "<count>"},
+  "record_counts": {"input_records": "<count>", "processed_records": "<count>", "excluded_records": "<count>"},
+  "observation_counts": {"scored_daily_observations": "<count>", "insufficient_history_daily_observations": "<count>"},
+  "excluded_records": {"missing_charge_period_start": "<count>", "missing_cost": "<count>", "credit_records": "<count>", "adjustment_records": "<count>"},
+  "charge_category_exclusions": {"credit_records": "<count>", "adjustment_records": "<count>"},
+  "status": "complete",
+  "insufficient_history_count": "<count>",
+  "anomaly_counts": {"total": "<count>", "by_provider": {}, "by_service": {}, "by_currency": {}, "by_severity": {}},
+  "anomalies": [{"Provider": "<provider>", "ServiceName": "<service>", "BillingCurrency": "<currency>", "Date": "<date>", "ObservedCost": "<value>", "ExpectedCost": "<value>", "AbsoluteDelta": "<value>", "PercentageDelta": "<value or null>", "AnomalyScore": "<score>", "DetectionMethod": "mad", "Severity": "<severity>", "Explanation": "<reason>"}]
+}
+```
+
+The AWS and Azure inputs are synthetic mock billing, not production histories or labeled anomaly data. Their generated usage windows and occasional high quantities are useful for software checks but do not establish real-world seasonality, a validated false-positive rate, or ground-truth anomalies. A human should review report-only candidates and tune impact thresholds before operational use.
