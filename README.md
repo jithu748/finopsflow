@@ -192,3 +192,24 @@ Example report shape (values are produced at runtime):
 ```
 
 The AWS and Azure inputs are synthetic mock billing, not production histories or labeled anomaly data. Their generated usage windows and occasional high quantities are useful for software checks but do not establish real-world seasonality, a validated false-positive rate, or ground-truth anomalies. A human should review report-only candidates and tune impact thresholds before operational use.
+
+## Unit Economics with dbt and DuckDB (Day 6)
+
+Day 6 adds a synthetic daily active-user telemetry generator and a dbt-duckdb pipeline. It reads the existing normalized FOCUS Parquet as an external source and never rewrites that file. The current `data/processed/focus_normalized.parquet` and the generated telemetry output are inputs; dbt writes its local DuckDB models to `data/processed/finopsflow_units.duckdb`.
+
+Generate a separate telemetry dataset (this does not touch AWS/Azure billing inputs or normalized FOCUS output):
+
+```powershell
+python -m src.ingestion_focus.mock_telemetry_generator --start-date 2026-12-01 --days 30 --seed 42 --output data/raw/daily_active_users_mock.parquet
+```
+
+After installing the dependencies already declared in `requirements.txt`, create a local `dbt_finops/profiles.yml` from `dbt_finops/profiles.example.yml`, then run from the repository root:
+
+```powershell
+dbt debug --project-dir dbt_finops --profiles-dir dbt_finops
+dbt build --project-dir dbt_finops --profiles-dir dbt_finops --vars '{focus_parquet: data/processed/focus_normalized.parquet, telemetry_parquet: data/raw/daily_active_users_mock.parquet}'
+```
+
+The principal output is `daily_unit_economics`, at date/business-unit/currency grain. `daily_cost_data_quality` assigns every source row an exclusive primary outcome and a separate classification; primary counts reconcile to each input source count. Its secondary `validation_flags` can overlap and are not additive. The model reports invalid dates/currency/costs, attribution and telemetry validation failures, unmatched rows, and charge-category treatment. Only nonnegative `Usage` charges contribute to `positive_usage_cost`; Purchase, Tax, Credit, Adjustment, and unsupported categories are reported separately with amounts. All costs use `EffectiveCost`, grouped on the UTC date of `ChargePeriodStart`; currencies are never combined. Costs without a valid non-empty string `BusinessUnit` tag are not attributed. Premium users are rows where `UserTier` is `Premium`; tier cohorts are disjoint, so total active users are summed across tiers without double-counting. A zero or missing denominator produces a null unit cost.
+
+The provided telemetry and billing datasets are synthetic and demonstrate pipeline behavior, not actual business performance. Billing periods are unavailable in the current source mocks, and multi-day cost periods are assigned to their UTC start date rather than prorated. This pipeline does not claim full FOCUS certification. Detailed model assumptions and limitations are in [`dbt_finops/README.md`](dbt_finops/README.md).

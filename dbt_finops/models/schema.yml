@@ -1,0 +1,77 @@
+version: 2
+models:
+  - name: stg_focus_costs
+    columns:
+      - name: billing_currency
+        data_tests:
+          - not_null:
+              config:
+                where: "row_quality_status = 'eligible'"
+      - name: charge_category_class
+        data_tests:
+          - accepted_values:
+              values: ['Usage', 'Purchase', 'Tax', 'Credit', 'Adjustment', 'Other', 'missing_charge_category']
+      - name: attribution_status
+        data_tests:
+          - accepted_values:
+              values: ['attributed', 'missing_tags', 'malformed_tags', 'non_object_tags', 'missing_business_unit', 'invalid_business_unit_type']
+      - name: row_quality_status
+        data_tests:
+          - accepted_values:
+              values: ['eligible', 'invalid_charge_period_start', 'invalid_billing_currency', 'invalid_effective_cost', 'invalid_attribution', 'invalid_charge_category']
+  - name: stg_telemetry
+    columns:
+      - name: usage_date
+        data_tests:
+          - not_null:
+              config:
+                where: "row_quality_status = 'eligible'"
+      - name: business_unit
+        data_tests:
+          - not_null:
+              config:
+                where: "row_quality_status = 'eligible'"
+      - name: user_tier
+        data_tests:
+          - accepted_values:
+              values: ['Free', 'Standard', 'Premium']
+              config:
+                where: "row_quality_status = 'eligible'"
+      - name: row_quality_status
+        data_tests:
+          - accepted_values:
+              values: ['eligible', 'invalid_usage_date', 'invalid_business_unit', 'invalid_user_tier', 'invalid_active_users', 'invalid_api_calls', 'duplicate_telemetry_grain']
+  - name: int_daily_cost_by_business_unit
+    columns:
+      - name: usage_date
+        data_tests: [not_null]
+      - name: business_unit
+        data_tests: [not_null]
+      - name: billing_currency
+        data_tests: [not_null]
+    data_tests:
+      - unique_combination_of_columns:
+          combination_of_columns: [usage_date, business_unit, billing_currency]
+  - name: int_daily_telemetry_by_business_unit
+    data_tests:
+      - unique_combination_of_columns:
+          combination_of_columns: [usage_date, business_unit]
+  - name: daily_unit_economics
+    columns:
+      - name: match_status
+        data_tests:
+          - accepted_values:
+              values: ['matched', 'cost_without_telemetry', 'telemetry_without_cost']
+    data_tests:
+      - unique_combination_of_columns:
+          combination_of_columns: [usage_date, business_unit, billing_currency]
+  - name: daily_cost_data_quality
+    columns:
+      - name: source_name
+        data_tests: [not_null]
+      - name: primary_status
+        data_tests:
+          - accepted_values:
+              values: ['processed', 'excluded', 'unmatched_cost', 'unmatched_telemetry']
+      - name: record_count
+        data_tests: [not_null]

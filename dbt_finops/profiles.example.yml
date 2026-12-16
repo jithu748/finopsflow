@@ -1,0 +1,7 @@
+finopsflow:
+  target: local
+  outputs:
+    local:
+      type: duckdb
+      path: ../data/processed/finopsflow_units.duckdb
+      threads: 1

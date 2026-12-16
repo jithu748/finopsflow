@@ -1,0 +1,15 @@
+version: 2
+sources:
+  - name: finops_inputs
+    description: Existing normalized FOCUS Parquet and generated telemetry Parquet.
+    meta:
+      external_location: "{{ var('focus_parquet', 'data/processed/focus_normalized.parquet') }}"
+    tables:
+      - name: focus_costs
+        description: The existing 43-column normalized FOCUS dataset (read-only).
+        meta:
+          external_location: "{{ var('focus_parquet', 'data/processed/focus_normalized.parquet') }}"
+      - name: daily_active_users
+        description: Synthetic or supplied daily telemetry at date/business unit/tier grain.
+        meta:
+          external_location: "{{ var('telemetry_parquet', 'data/raw/daily_active_users_mock.parquet') }}"

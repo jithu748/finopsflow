@@ -1,0 +1,86 @@
+name: FinOpsFlow Day 6 dbt validation
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dbt-unit-economics:
+    name: Ubuntu / Python 3.11 / dbt-duckdb 1.8.4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install project and pinned dbt adapter
+        run: python -m pip install -r requirements.txt "dbt-duckdb==1.8.4"
+
+      - name: Generate isolated inputs and run dbt validation
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          work_dir="$(mktemp -d "${RUNNER_TEMP}/finopsflow-day6.XXXXXX")"
+          trap 'rm -rf -- "$work_dir"' EXIT
+
+          aws_parquet="${work_dir}/aws_billing.parquet"
+          azure_parquet="${work_dir}/azure_billing.parquet"
+          focus_parquet="${work_dir}/focus_normalized.parquet"
+          telemetry_parquet="${work_dir}/daily_active_users.parquet"
+          profile_dir="${work_dir}/profile"
+          mkdir -p "$profile_dir"
+
+          python -m src.ingestion_focus.mock_aws_generator \
+            --rows 30 --seed 6101 --start-date 2026-12-01 --days 3 \
+            --output "$aws_parquet"
+          python -m src.ingestion_focus.mock_azure_generator \
+            --rows 30 --seed 6102 --start-date 2026-12-01 --days 3 \
+            --output "$azure_parquet"
+          python -m src.focus_etl.normalizer \
+            --aws-input "$aws_parquet" \
+            --azure-input "$azure_parquet" \
+            --output "$focus_parquet"
+          python -m src.ingestion_focus.mock_telemetry_generator \
+            --start-date 2026-12-01 --days 3 --seed 6103 \
+            --output "$telemetry_parquet"
+
+          cat > "${profile_dir}/profiles.yml" <<EOF
+          finopsflow:
+            target: ci
+            outputs:
+              ci:
+                type: duckdb
+                path: "${work_dir}/finopsflow_units.duckdb"
+                threads: 1
+          EOF
+
+          dbt_vars="{focus_parquet: '${focus_parquet}', telemetry_parquet: '${telemetry_parquet}'}"
+
+          dbt debug \
+            --project-dir dbt_finops \
+            --profiles-dir "$profile_dir" \
+            --target ci \
+            --vars "$dbt_vars"
+          dbt build \
+            --project-dir dbt_finops \
+            --profiles-dir "$profile_dir" \
+            --target ci \
+            --vars "$dbt_vars"
+          dbt test \
+            --project-dir dbt_finops \
+            --profiles-dir "$profile_dir" \
+            --target ci \
+            --vars "$dbt_vars"
