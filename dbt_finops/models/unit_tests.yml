@@ -4,16 +4,8 @@ unit_tests:
     model: stg_focus_costs
     given:
       - input: source('finops_inputs', 'focus_costs')
-        rows:
-          - {Provider: AWS, ChargePeriodStart: '2026-12-01 12:00:00+00', EffectiveCost: 10.0, BillingCurrency: USD, ChargeCategory: Usage, Tags: '{"BusinessUnit":"CoreApp"}'}
-          - {Provider: Azure, ChargePeriodStart: '2026-12-01 12:00:00+00', EffectiveCost: 2.0, BillingCurrency: USD, ChargeCategory: Usage, Tags: ''}
-          - {Provider: AWS, ChargePeriodStart: '2026-12-01 12:00:00+00', EffectiveCost: 2.0, BillingCurrency: USD, ChargeCategory: Usage, Tags: '{bad json'}
-          - {Provider: Azure, ChargePeriodStart: '2026-12-01 12:00:00+00', EffectiveCost: 2.0, BillingCurrency: USD, ChargeCategory: Usage, Tags: '[]'}
-          - {Provider: AWS, ChargePeriodStart: '2026-12-01 12:00:00+00', EffectiveCost: 2.0, BillingCurrency: USD, ChargeCategory: Usage, Tags: '{"Environment":"prod"}'}
-          - {Provider: Azure, ChargePeriodStart: '2026-12-01 12:00:00+00', EffectiveCost: 2.0, BillingCurrency: USD, ChargeCategory: Usage, Tags: null}
-          - {Provider: AWS, ChargePeriodStart: '2026-12-01 12:00:00+00', EffectiveCost: 2.0, BillingCurrency: USD, ChargeCategory: Usage, Tags: '{"BusinessUnit":42}'}
-          - {Provider: Azure, ChargePeriodStart: '2026-12-01 12:00:00+00', EffectiveCost: 2.0, BillingCurrency: USD, ChargeCategory: Usage, Tags: '{"BusinessUnit":""}'}
-          - {Provider: AWS, ChargePeriodStart: '2026-12-01 12:00:00+00', EffectiveCost: 2.0, BillingCurrency: USD, ChargeCategory: Usage, Tags: '{"BusinessUnit":"   "}'}
+        format: sql
+        fixture: focus_tag_attribution_states_source
     expect:
       rows:
         - {charge_period_start_utc: '2026-12-01 12:00:00+00', usage_date: '2026-12-01', effective_cost: 10.0, billing_currency: USD, provider: AWS, charge_category: Usage, attribution_status: attributed, charge_category_class: Usage, business_unit: CoreApp, row_quality_status: eligible, quality_classification: valid_usage, validation_flags: null}
@@ -30,14 +22,8 @@ unit_tests:
     model: stg_focus_costs
     given:
       - input: source('finops_inputs', 'focus_costs')
-        rows:
-          - {Provider: AWS, ChargePeriodStart: null, EffectiveCost: 1.0, BillingCurrency: USD, ChargeCategory: Usage, Tags: '{"BusinessUnit":"CoreApp"}'}
-          - {Provider: AWS, ChargePeriodStart: not-a-date, EffectiveCost: 1.0, BillingCurrency: usd, ChargeCategory: Usage, Tags: '{"BusinessUnit":"CoreApp"}'}
-          - {Provider: Azure, ChargePeriodStart: '2026-12-01 12:00:00+00', EffectiveCost: 1.0, BillingCurrency: null, ChargeCategory: Usage, Tags: '{"BusinessUnit":"CoreApp"}'}
-          - {Provider: Azure, ChargePeriodStart: '2026-12-01 12:00:00+00', EffectiveCost: null, BillingCurrency: USD, ChargeCategory: Usage, Tags: '{"BusinessUnit":"CoreApp"}'}
-          - {Provider: AWS, ChargePeriodStart: '2026-12-01 12:00:00+00', EffectiveCost: 1.0, BillingCurrency: USD, ChargeCategory: Usage, Tags: '{"BusinessUnit":null}'}
-          - {Provider: Azure, ChargePeriodStart: '2026-12-01 12:00:00+00', EffectiveCost: 1.0, BillingCurrency: USD, ChargeCategory: Usage, Tags: '{}'}
-          - {Provider: AWS, ChargePeriodStart: null, EffectiveCost: null, BillingCurrency: null, ChargeCategory: Usage, Tags: '{bad json'}
+        format: sql
+        fixture: focus_cost_staging_classifies_invalid_source_fields_and_overlaps_source
     expect:
       rows:
         - {charge_period_start_utc: null, usage_date: null, effective_cost: 1.0, billing_currency: USD, provider: AWS, charge_category: Usage, attribution_status: attributed, charge_category_class: Usage, business_unit: CoreApp, row_quality_status: invalid_charge_period_start, quality_classification: invalid_charge_period_start, validation_flags: invalid_charge_period_start}
@@ -52,8 +38,8 @@ unit_tests:
     model: stg_focus_costs
     given:
       - input: source('finops_inputs', 'focus_costs')
-        rows:
-          - {Provider: AWS, ChargePeriodStart: '2026-12-01 12:00:00+00', EffectiveCost: not-a-number, BillingCurrency: USD, ChargeCategory: Usage, Tags: '{"BusinessUnit":"CoreApp"}'}
+        format: sql
+        fixture: focus_cost_staging_classifies_nonnumeric_effective_cost_source
     expect:
       rows:
         - {charge_period_start_utc: '2026-12-01 12:00:00+00', usage_date: '2026-12-01', effective_cost: null, billing_currency: USD, provider: AWS, charge_category: Usage, attribution_status: attributed, charge_category_class: Usage, business_unit: CoreApp, row_quality_status: invalid_effective_cost, quality_classification: invalid_effective_cost, validation_flags: invalid_effective_cost}
@@ -92,8 +78,8 @@ unit_tests:
     model: stg_telemetry
     given:
       - input: source('finops_inputs', 'daily_active_users')
-        rows:
-          - {UsageDate: '2026-12-01', BusinessUnit: 42, UserTier: Premium, ActiveUsers: 5, ApiCalls: 10}
+        format: sql
+        fixture: telemetry_rejects_non_string_business_unit_source
     expect:
       rows:
         - {usage_date: '2026-12-01', business_unit: null, user_tier: Premium, active_users: 5, api_calls: 10, row_quality_status: invalid_business_unit, quality_classification: invalid_business_unit, validation_flags: invalid_business_unit}
@@ -102,15 +88,8 @@ unit_tests:
     model: stg_telemetry
     given:
       - input: source('finops_inputs', 'daily_active_users')
-        rows:
-          - {UsageDate: '2026-12-01', BusinessUnit: CoreApp, UserTier: Free, ActiveUsers: 10, ApiCalls: 20}
-          - {UsageDate: not-a-date, BusinessUnit: DataPlatform, UserTier: Standard, ActiveUsers: 10, ApiCalls: 20}
-          - {UsageDate: '2026-12-03', BusinessUnit: null, UserTier: Free, ActiveUsers: 10, ApiCalls: 20}
-          - {UsageDate: '2026-12-04', BusinessUnit: '   ', UserTier: Standard, ActiveUsers: 10, ApiCalls: 20}
-          - {UsageDate: '2026-12-05', BusinessUnit: MLOps, UserTier: Gold, ActiveUsers: 10, ApiCalls: 20}
-          - {UsageDate: '2026-12-06', BusinessUnit: CoreApp, UserTier: Free, ActiveUsers: -1, ApiCalls: 20}
-          - {UsageDate: '2026-12-07', BusinessUnit: CoreApp, UserTier: Standard, ActiveUsers: null, ApiCalls: 20}
-          - {UsageDate: '2026-12-08', BusinessUnit: MLOps, UserTier: Premium, ActiveUsers: 10, ApiCalls: null}
+        format: sql
+        fixture: telemetry_staging_classifies_invalid_source_fields_source
     expect:
       rows:
         - {usage_date: '2026-12-01', business_unit: CoreApp, user_tier: Free, active_users: 10, api_calls: 20, row_quality_status: eligible, quality_classification: valid_free, validation_flags: null}
@@ -126,8 +105,8 @@ unit_tests:
     model: stg_telemetry
     given:
       - input: source('finops_inputs', 'daily_active_users')
-        rows:
-          - {UsageDate: '2026-12-01', BusinessUnit: CoreApp, UserTier: Premium, ActiveUsers: 10, ApiCalls: too-many}
+        format: sql
+        fixture: telemetry_staging_classifies_nonnumeric_api_calls_source
     expect:
       rows:
         - {usage_date: '2026-12-01', business_unit: CoreApp, user_tier: Premium, active_users: 10, api_calls: null, row_quality_status: invalid_api_calls, quality_classification: invalid_api_calls, validation_flags: invalid_api_calls}
@@ -136,9 +115,8 @@ unit_tests:
     model: stg_telemetry
     given:
       - input: source('finops_inputs', 'daily_active_users')
-        rows:
-          - {UsageDate: '2026-12-01', BusinessUnit: CoreApp, UserTier: Premium, ActiveUsers: 10, ApiCalls: 50}
-          - {UsageDate: '2026-12-01', BusinessUnit: CoreApp, UserTier: Premium, ActiveUsers: 10, ApiCalls: 50}
+        format: sql
+        fixture: telemetry_staging_excludes_duplicate_grain_rows_source
     expect:
       rows:
         - {usage_date: '2026-12-01', business_unit: CoreApp, user_tier: Premium, active_users: 10, api_calls: 50, row_quality_status: duplicate_telemetry_grain, quality_classification: duplicate_telemetry_grain, validation_flags: duplicate_telemetry_grain}

@@ -3,6 +3,8 @@
 from pathlib import Path
 import re
 
+from src.focus_etl.normalization_utils import FOCUS_1_0_COLUMNS
+
 
 ROOT = Path(__file__).resolve().parents[1]
 DBT = ROOT / "dbt_finops"
@@ -91,6 +93,27 @@ def test_tag_extraction_requires_object_with_nonempty_string_business_unit():
         assert classification in focus
     assert "json_type(tags_json, '$.BusinessUnit') <> 'VARCHAR'" in focus
     assert "nullif(trim(json_extract_string(tags_json, '$.BusinessUnit')), '')" in focus
-    fixture = (DBT / "models" / "unit_tests.yml").read_text(encoding="utf-8")
-    assert "Tags: null" in fixture
-    assert "{\"BusinessUnit\":42}" in fixture
+    fixture = (DBT / "tests" / "fixtures" / "focus_tag_attribution_states_source.sql").read_text(encoding="utf-8")
+    first_select = fixture.split("UNION ALL", 1)[0]
+    fixture_columns = re.findall(r' AS "([^"]+)"', first_select)
+    assert fixture_columns == list(FOCUS_1_0_COLUMNS)
+    assert 'CAST(NULL AS VARCHAR) AS "Tags"' in fixture
+    assert 'CAST(\'{"BusinessUnit":42}\' AS VARCHAR)' in fixture
+
+
+def test_source_unit_fixtures_use_complete_explicit_sql_inputs():
+    unit_tests = (DBT / "models" / "unit_tests.yml").read_text(encoding="utf-8")
+    source_inputs = re.findall(
+        r"input: source\('finops_inputs', '(focus_costs|daily_active_users)'\)\n"
+        r"\s+format: sql\n\s+fixture: ([A-Za-z0-9_]+)",
+        unit_tests,
+    )
+    assert len(source_inputs) == 7
+    telemetry_columns = ["UsageDate", "BusinessUnit", "UserTier", "ActiveUsers", "ApiCalls"]
+    for source_name, fixture_name in source_inputs:
+        sql = (DBT / "tests" / "fixtures" / f"{fixture_name}.sql").read_text(encoding="utf-8")
+        selects = re.split(r"(?m)^UNION ALL$", sql.strip())
+        expected_columns = list(FOCUS_1_0_COLUMNS) if source_name == "focus_costs" else telemetry_columns
+        for select in selects:
+            aliases = re.findall(r' AS "([^"]+)"', select)
+            assert aliases == expected_columns
