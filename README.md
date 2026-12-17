@@ -1,6 +1,6 @@
 # FinOpsFlow: Cloud Cost Intelligence & Unit Economics Engine
 
-An end-to-end FinOps analytics pipeline that ingests disparate multi-cloud billing data (AWS Cost & Usage Reports and Azure billing exports), normalizes them into the open-source **FinOps Foundation FOCUS 1.0** schema, queries millions of rows in sub-second latency with **DuckDB**, computes unit economics (**Cost per Active/Premium User**) using **dbt**, detects unexpected cost spikes with **Isolation Forest**, and visualizes spend allocation through Sankey and waterfall charts.
+An end-to-end FinOps analytics pipeline that ingests synthetic multi-cloud billing data (AWS Cost & Usage Reports and Azure billing exports), normalizes it into a FOCUS-shaped schema, analyzes costs with **DuckDB**, computes unit economics with **dbt**, detects unusual spend with report-only anomaly methods, and presents existing outputs in a read-only **Streamlit** dashboard.
 
 ## Architecture
 
@@ -12,29 +12,26 @@ An end-to-end FinOps analytics pipeline that ingests disparate multi-cloud billi
                                               │
                      ┌────────────────────────┴────────────────────────┐
                      ▼                                                 ▼
-      [Isolation Forest Anomaly Detector]                 [Financial Dashboard UI]
-          (Webhook Alert on Spikes)                      (Sankey & Waterfall Charts)
+      [Daily Cost Anomaly Detector]                 [Financial Dashboard UI]
+          (Report-only JSON)                      (Read-only Streamlit UI)
 ```
 
 ## Project Structure
 
 ```text
 finopsflow/
-├── README.md
-├── requirements.txt
-├── .gitignore
-├── docs/
-│   └── schema_contract.md
-├── src/
-│   ├── ingestion_focus/   # Mock AWS CUR & Azure provider billing generators
-│   ├── generators/        # Mock AWS CUR, Azure billing, and DAU data generators
-│   ├── focus_etl/         # FOCUS 1.0 schema definitions, mappers, and validators
-│   ├── olap/              # DuckDB loader and 10M-row performance benchmarks
-│   └── anomaly/           # Isolation Forest cost-spike detector and webhook alerts
-├── dbt_finops/            # dbt models for aggregations and unit economics joins
-├── dashboard/             # Financial dashboard & Sankey / waterfall visualizations
-└── tests/                 # Unit and schema audit tests
-```
+|-- README.md
+|-- requirements.txt
+|-- docs/
+|   `-- schema_contract.md
+|-- src/
+|   |-- ingestion_focus/   # Synthetic billing and telemetry generators
+|   |-- focus_etl/         # FOCUS schema, provider mappers, and normalizer
+|   |-- olap/              # DuckDB analytics
+|   `-- anomaly/           # Report-only cost anomaly detectors
+|-- dbt_finops/            # Unit-economics models and tests
+|-- dashboard/             # Read-only Streamlit dashboard
+`-- tests/                 # Unit and contract tests
 
 ## Quick Start
 
@@ -213,3 +210,24 @@ dbt build --project-dir dbt_finops --profiles-dir dbt_finops --vars '{focus_parq
 The principal output is `daily_unit_economics`, at date/business-unit/currency grain. `daily_cost_data_quality` assigns every source row an exclusive primary outcome and a separate classification; primary counts reconcile to each input source count. Its secondary `validation_flags` can overlap and are not additive. The model reports invalid dates/currency/costs, attribution and telemetry validation failures, unmatched rows, and charge-category treatment. Only nonnegative `Usage` charges contribute to `positive_usage_cost`; Purchase, Tax, Credit, Adjustment, and unsupported categories are reported separately with amounts. All costs use `EffectiveCost`, grouped on the UTC date of `ChargePeriodStart`; currencies are never combined. Costs without a valid non-empty string `BusinessUnit` tag are not attributed. Premium users are rows where `UserTier` is `Premium`; tier cohorts are disjoint, so total active users are summed across tiers without double-counting. A zero or missing denominator produces a null unit cost.
 
 The provided telemetry and billing datasets are synthetic and demonstrate pipeline behavior, not actual business performance. Billing periods are unavailable in the current source mocks, and multi-day cost periods are assigned to their UTC start date rather than prorated. This pipeline does not claim full FOCUS certification. Detailed model assumptions and limitations are in [`dbt_finops/README.md`](dbt_finops/README.md).
+
+## Read-Only FinOps Dashboard (Day 7)
+
+The Streamlit dashboard presents existing DuckDB OLAP reports, Day 6 dbt marts, and an optional previously generated Day 5 anomaly JSON report. It does not run dbt or anomaly detection, and does not write input Parquet, the DuckDB database, or anomaly reports. Synthetic mock billing and telemetry are labeled as examples, not production financial data. Spend totals and charts remain separated by currency.
+
+Install dependencies from the repository root (Streamlit `>=1.57,<2.0` is declared in `requirements.txt`):
+
+```powershell
+pip install -r requirements.txt
+```
+
+Prepare normalized FOCUS and telemetry Parquet inputs using the existing Day 2/3 and Day 6 commands. Create `dbt_finops/profiles.yml` from `profiles.example.yml` if needed, then explicitly build the dbt outputs before launching:
+
+```powershell
+dbt build --project-dir dbt_finops --profiles-dir dbt_finops --vars '{focus_parquet: data/processed/focus_normalized.parquet, telemetry_parquet: data/raw/daily_active_users_mock.parquet}'
+streamlit run dashboard/app.py
+```
+
+Defaults are `data/processed/focus_normalized.parquet`, `data/processed/finopsflow_units.duckdb`, and an optional `anomaly_report.json` in the repository root; paths can be changed in the sidebar. To create an anomaly report separately, use the existing Day 5 CLI, for example `python -m src.anomaly.detector --input data/processed/focus_normalized.parquet --output anomaly_report.json`, then enter its path in the dashboard.
+
+The unit-economics mart contains date, business unit, and billing currency but no provider. The quality mart has no provider dimension, and telemetry quality rows have no currency. Filters apply only where those dimensions exist in a source. Missing FOCUS/dbt inputs produce setup guidance; the anomaly report is optional. See `dbt_finops/README.md` for model contracts and input details.
