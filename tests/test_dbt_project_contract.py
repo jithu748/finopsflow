@@ -100,6 +100,23 @@ def test_tag_extraction_requires_object_with_nonempty_string_business_unit():
     assert 'CAST(\'{"BusinessUnit":42}\' AS VARCHAR)' in fixture
 
 
+def test_telemetry_rejects_integer_business_unit_as_null():
+    telemetry = (DBT / "models" / "staging" / "stg_telemetry.sql").read_text(encoding="utf-8")
+    assert "typeof(BusinessUnit) = 'VARCHAR'" in telemetry
+    assert "nullif(trim(CAST(BusinessUnit AS VARCHAR)), '') end as business_unit" in telemetry
+
+    fixture = (DBT / "tests" / "fixtures" / "telemetry_rejects_non_string_business_unit_source.sql").read_text(
+        encoding="utf-8"
+    )
+    assert 'CAST(42 AS INTEGER) AS "BusinessUnit"' in fixture
+
+    unit_tests = (DBT / "models" / "unit_tests.yml").read_text(encoding="utf-8")
+    test_case = unit_tests.split("- name: telemetry_rejects_non_string_business_unit", 1)[1]
+    test_case = test_case.split("- name:", 1)[0]
+    assert "business_unit: null" in test_case
+    assert "row_quality_status: invalid_business_unit" in test_case
+
+
 def test_source_unit_fixtures_use_complete_explicit_sql_inputs():
     unit_tests = (DBT / "models" / "unit_tests.yml").read_text(encoding="utf-8")
     source_inputs = re.findall(

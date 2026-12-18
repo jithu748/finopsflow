@@ -3,7 +3,7 @@
 with parsed as (
     select
         try_cast(UsageDate as date) as usage_date,
-        case when typeof(BusinessUnit) = 'VARCHAR' then nullif(trim(BusinessUnit), '') end as business_unit,
+        case when typeof(BusinessUnit) = 'VARCHAR' then nullif(trim(CAST(BusinessUnit AS VARCHAR)), '') end as business_unit,
         case when typeof(UserTier) = 'VARCHAR' then nullif(trim(UserTier), '') end as user_tier,
         typeof(BusinessUnit) = 'VARCHAR' as business_unit_is_string,
         typeof(ActiveUsers) in ('TINYINT', 'SMALLINT', 'INTEGER', 'BIGINT', 'HUGEINT', 'UTINYINT', 'USMALLINT', 'UINTEGER', 'UBIGINT') as active_users_is_integer,
