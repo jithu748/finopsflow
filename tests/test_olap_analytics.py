@@ -159,7 +159,7 @@ class DuckDBAnalyticsTests(unittest.TestCase):
         ]
         rows[1]["ServiceName"] = None
         rows[2]["Provider"] = None
-        nullable_quality_columns = {"BilledCost", "Provider", "ServiceName"}
+        nullable_quality_columns = {"BilledCost", "EffectiveCost", "Provider", "ServiceName"}
         quality_fixture_schema = pa.schema(
             [
                 pa.field(
