@@ -159,7 +159,21 @@ class DuckDBAnalyticsTests(unittest.TestCase):
         ]
         rows[1]["ServiceName"] = None
         rows[2]["Provider"] = None
-        self.write_dataset(rows)
+        nullable_quality_columns = {"BilledCost", "Provider", "ServiceName"}
+        quality_fixture_schema = pa.schema(
+            [
+                pa.field(
+                    field.name,
+                    field.type,
+                    nullable=True if field.name in nullable_quality_columns else field.nullable,
+                    metadata=field.metadata,
+                )
+                for field in FOCUS_1_0_ARROW_SCHEMA
+            ],
+            metadata=FOCUS_1_0_ARROW_SCHEMA.metadata,
+        )
+        table = pa.Table.from_pylist(rows, schema=quality_fixture_schema)
+        pq.write_table(table, self.parquet_path)
         with DuckDBAnalytics(self.parquet_path) as analytics:
             self.assertEqual(len(analytics.top_10_services()), 10)
             quality = analytics.data_quality_summary()
