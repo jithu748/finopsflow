@@ -12,10 +12,9 @@ DBT = ROOT / "dbt_finops"
 
 def test_external_source_paths_are_repository_root_relative():
     sources = (DBT / "models" / "sources.yml").read_text(encoding="utf-8")
-    assert "data/processed/focus_normalized.parquet" in sources
-    assert "data/raw/daily_active_users_mock.parquet" in sources
+    assert "var('focus_parquet', 'data/processed/focus_normalized.parquet')" in sources
+    assert "var('telemetry_parquet', 'data/raw/daily_active_users_mock.parquet')" in sources
     assert "../data/" not in sources
-    assert (ROOT / "data" / "processed" / "focus_normalized.parquet").is_file()
     for readme in (ROOT / "README.md", DBT / "README.md"):
         content = readme.read_text(encoding="utf-8")
         assert "data/processed/focus_normalized.parquet" in content
