@@ -9,12 +9,14 @@ venv/
 # Data & local OLAP artifacts (keep raw/large generated files out of git)
 data/raw/
 data/processed/
+anomaly_report.json
 *.parquet
 *.csv
 *.duckdb
 *.duckdb.wal
 
 # dbt artifacts
+dbt_finops/profiles.yml
 dbt_finops/target/
 dbt_finops/dbt_packages/
 dbt_finops/logs/

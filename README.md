@@ -39,7 +39,7 @@ finopsflow/
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-python -m unittest discover -s tests -v
+python -m pytest -v
 ```
 
 ## Generating Mock Provider Billing Datasets (Day 2)
