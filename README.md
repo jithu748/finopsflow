@@ -4,16 +4,16 @@ An end-to-end FinOps analytics pipeline that ingests synthetic multi-cloud billi
 
 ## Architecture
 
-```text
-[Mock AWS CUR & Azure Billing] ──► [FOCUS 1.0 ETL (Python / PyArrow)]
-                                              │
-                                              ▼
-[Daily Active Users Telemetry] ──► [DuckDB OLAP + dbt Unit Economics]
-                                              │
-                     ┌────────────────────────┴────────────────────────┐
-                     ▼                                                 ▼
-      [Daily Cost Anomaly Detector]                 [Financial Dashboard UI]
-          (Report-only JSON)                      (Read-only Streamlit UI)
+```mermaid
+flowchart LR
+    Billing[AWS and Azure mock billing] --> Normalize[FOCUS-shaped normalization]
+    Normalize --> DuckDB[DuckDB OLAP analytics]
+    DuckDB --> Anomaly[Report-only anomaly detection]
+    Normalize --> DBT[dbt unit economics]
+    Telemetry[Daily active users telemetry] --> DBT
+    DuckDB --> Dashboard[Read-only Streamlit dashboard]
+    Anomaly --> Dashboard
+    DBT --> Dashboard
 ```
 
 ## Project Structure
