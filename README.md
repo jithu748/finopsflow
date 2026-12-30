@@ -23,7 +23,13 @@ finopsflow/
 |-- README.md
 |-- requirements.txt
 |-- docs/
-|   `-- schema_contract.md
+|   |-- schema_contract.md
+|   |-- demo_runbook.md
+|   |-- environment_and_limitations.md
+|   |-- verification_evidence.md
+|   `-- final_handover_checklist.md
+|-- deliverables/
+|   `-- FinOpsFlow_Final_Presentation.pptx
 |-- src/
 |   |-- ingestion_focus/   # Synthetic billing and telemetry generators
 |   |-- focus_etl/         # FOCUS schema, provider mappers, and normalizer
@@ -32,6 +38,14 @@ finopsflow/
 |-- dbt_finops/            # Unit-economics models and tests
 |-- dashboard/             # Read-only Streamlit dashboard
 `-- tests/                 # Unit and contract tests
+```
+
+## Documentation & Deliverables
+
+- [Demo Runbook](docs/demo_runbook.md): Step-by-step commands to generate synthetic data, normalize billing, build dbt models, and launch the dashboard.
+- [Environment & Limitations](docs/environment_and_limitations.md): Validated Ubuntu 24.04 / Python 3.11 CI details, dependency ranges, and data/operational boundaries.
+- [Verification Evidence](docs/verification_evidence.md): Recorded GitHub Actions CI runs and Day 20 Codespaces validation metrics.
+- [Final Handover Checklist](docs/final_handover_checklist.md) and [Final Presentation Deck](deliverables/FinOpsFlow_Final_Presentation.pptx).
 
 ## Quick Start
 

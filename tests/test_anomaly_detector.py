@@ -184,3 +184,61 @@ def test_date_range_empty_output_has_no_candidates_or_statuses(monkeypatch):
         start_date=date(2026, 1, 1), end_date=date(2026, 1, 3))
     assert report["anomalies"] == [] and report["statuses"] == []
     assert report["record_counts"]["input_records"] == 0
+
+
+def test_cli_writes_combined_report_and_handles_missing_input(monkeypatch, tmp_path, capsys):
+    from src.anomaly import detector as detector_module
+
+    start = date(2026, 1, 1)
+    values = [10.0] * 7 + [200.0]
+    query_rows = [
+        {
+            "Provider": "AWS",
+            "ServiceName": "Amazon EC2",
+            "BillingCurrency": "USD",
+            "Date": start + timedelta(days=i),
+            "ChargeCategory": "Usage",
+            "InputRecordCount": 1,
+            "CostRecordCount": 1,
+            "Cost": value,
+        }
+        for i, value in enumerate(values)
+    ]
+
+    class FakeAnalytics:
+        def __init__(self, path):
+            if str(path).endswith("missing.parquet"):
+                raise FileNotFoundError(f"Normalized Parquet input not found: {path}")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def query(self, sql):
+            return query_rows
+
+    olap_package = types.ModuleType("src.olap")
+    olap_package.__path__ = []
+    analytics_module = types.ModuleType("src.olap.analytics")
+    analytics_module.DuckDBAnalytics = FakeAnalytics
+    monkeypatch.setitem(sys.modules, "src.olap", olap_package)
+    monkeypatch.setitem(sys.modules, "src.olap.analytics", analytics_module)
+
+    out_path = tmp_path / "anomaly_report.json"
+    exit_code = detector_module.main(
+        ["--input", "mock.parquet", "--method", "all", "--min-history", "5", "--output", str(out_path)]
+    )
+    assert exit_code == 0
+    saved = json.loads(out_path.read_text(encoding="utf-8"))
+    assert saved["run_metadata"]["detection_method"] == "all"
+    assert saved["run_metadata"]["mode"] == "report_only"
+    assert {item["DetectionMethod"] for item in saved["anomalies"]} == {"mad", "iqr"}
+    capsys.readouterr()
+
+    missing_code = detector_module.main(["--input", "missing.parquet"])
+    assert missing_code == 1
+    error_payload = json.loads(capsys.readouterr().out)
+    assert error_payload["status"] == "invalid_data"
+    assert "missing.parquet" in error_payload["error"]
