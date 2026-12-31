@@ -8,6 +8,7 @@ from src.ingestion_focus.mock_telemetry_generator import (
     PREMIUM_TIER,
     USER_TIERS,
     generate_telemetry_records,
+    main as telemetry_cli_main,
     validate_telemetry_records,
     write_telemetry_parquet,
 )
@@ -58,3 +59,21 @@ def test_parquet_writer_uses_contract_schema_in_temporary_directory(tmp_path):
     table = pq.read_table(output)
     assert table.column_names == ["UsageDate", "BusinessUnit", "UserTier", "ActiveUsers", "ApiCalls"]
     assert table.num_rows == len(records)
+
+
+def test_cli_writes_deterministic_telemetry_parquet(tmp_path, capsys):
+    out_path = tmp_path / "dau_cli.parquet"
+    exit_code = telemetry_cli_main(
+        ["--start-date", "2026-12-01", "--days", "2", "--seed", "77", "--output", str(out_path)]
+    )
+    assert exit_code == 0
+    captured = capsys.readouterr()
+    assert "synthetic telemetry rows" in captured.out
+    assert "seed=77" in captured.out
+
+    table = pq.read_table(out_path)
+    expected_rows = 2 * len(BUSINESS_UNITS) * len(USER_TIERS)
+    assert table.num_rows == expected_rows
+    assert table.to_pylist() == generate_telemetry_records(
+        start_date="2026-12-01", days=2, seed=77
+    )

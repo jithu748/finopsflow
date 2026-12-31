@@ -48,3 +48,16 @@ def test_credit_and_adjustment_exclusions_are_counted_separately():
     assert sum(item["RecordCount"] for item in daily) == 1
     assert excluded["credit_records"] == 1
     assert excluded["adjustment_records"] == 1
+
+
+def test_add_change_features_computes_day_over_day_and_handles_zero_prior():
+    daily, _, _ = prepare_daily_series([
+        row(date(2026, 1, 1), 0.0),
+        row(date(2026, 1, 2), 25.0),
+        row(date(2026, 1, 3), 50.0),
+    ])
+    changed = add_change_features(daily)
+    assert [item["AbsoluteChange"] for item in changed] == [None, 25.0, 25.0]
+    assert changed[0]["PercentageChange"] is None
+    assert changed[1]["PercentageChange"] is None
+    assert changed[2]["PercentageChange"] == 100.0
