@@ -16,6 +16,8 @@ anomaly_report.json
 *.duckdb.wal
 
 # dbt artifacts
+# Keep dbt's generated anonymous user ID local to this installation.
+dbt_finops/.user.yml
 dbt_finops/profiles.yml
 dbt_finops/target/
 dbt_finops/dbt_packages/
